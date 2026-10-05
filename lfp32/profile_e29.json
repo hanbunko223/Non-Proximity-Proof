@@ -1,0 +1,58 @@
+{
+  "database_rows": 100000,
+  "dataset_sha256": {
+    "database_centered_int16.npy": "95a951da51766973761df7f19a91bb0c98ad1ad7131c6a56eeb4db186b82399a",
+    "nearest_distance_squared.npy": "61747fb3b0e2c03699c33579236f52cd5f0d905774dc3a9fff9326a3cfeb3b87",
+    "queries_centered_int16.npy": "25875e8e1be0ea94350115182060d11eda96e7703e1ac564f4638b9d4b81b0fd"
+  },
+  "decision": "Classify far iff sum(group weight * empty table count) >= threshold",
+  "dimension": 32,
+  "false_negative_definition": "True nearest squared distance > 49460 but classifier rejects far",
+  "false_positive_definition": "True nearest squared distance <= 49460 but classifier accepts far",
+  "family": "E8_product",
+  "groups": [
+    {
+      "alpha": 4.6,
+      "encoding": {
+        "component_bits": 6,
+        "coordinate_high": 20,
+        "coordinate_low": -18,
+        "coset_bits": 4,
+        "packed_bits": 196
+      },
+      "end_table": 32,
+      "start_table": 0,
+      "weight": 1
+    }
+  ],
+  "hash": "E8^(m/8) closest point of (x @ A)/(alpha * sqrt(49460)) + shift",
+  "input_coordinate_range": [
+    -128,
+    127
+  ],
+  "input_dimension": 128,
+  "method": "LFP32",
+  "projection_file": "../llsh/projections.npz",
+  "projection_generation": "PCG64 seed 7; each column: 128 standard normal float64 samples, then raw uint64 for a uniform [0,2) shift. Frozen coefficients are authoritative.",
+  "projection_sha256": "e384e6ce1a02451b8f87a13b3c5cfedf7fefb44a8b08556478570035f32e8548",
+  "proof_system_implemented": true,
+  "provenance": "Ours 4: preserve the frozen first 32 seed-7 E8^4 tables, alpha=4.6, equal weights; smallest E with empirical FPR <= 5%.",
+  "radius_squared": 49460,
+  "seed": 7,
+  "tables": 32,
+  "threshold": 29,
+  "tuning_result": {
+    "accuracy": 0.61,
+    "confusion": {
+      "FN": 374,
+      "FP": 16,
+      "TN": 485,
+      "TP": 125
+    },
+    "evaluation": "All 1000 queries used for tuning; no held-out guarantee",
+    "false_positive_rate": 0.031936127744510975,
+    "queries": 1000,
+    "true_far_recall": 0.250501002004008
+  },
+  "version": "e8-product-empty-score-v1"
+}

@@ -1,0 +1,144 @@
+\section{Summary}
+\label{sec:summary}
+
+We still use SIFT-128 from ANN-Benchmarks~\cite{lowe2004distinctive}. A NumPy
+generator with seed 7 samples 100,000 rows without replacement from the
+one-million-row training split and 1,000 queries without replacement from the
+10,000-row test split. Each coordinate is represented as a signed 8-bit
+integer in $[-128,127]$.
+
+For each query, we compute the exact nearest distance to the 100,000-row subset.
+The global radius is the median of these 1,000 values, $r^2=49{,}460$. Under
+the strict predicate, 499 queries are far and 501 are near. Accuracy is
+recomputed over all 1,000 queries using the fixed method parameters in
+Table~\ref{tab:params}.
+
+Recall that exact farness is the positive class. A true positive
+(TP) is a query that the method classifies as far and that is exactly far. A
+false positive (FP) is classified as far but is exactly near. A true negative
+(TN) is classified as near and is exactly near, while a false negative (FN) is
+classified as near but is exactly far.
+
+Table~\ref{tab:summary} collects the proximity and non-proximity results. We use
+$\mathrm{TPR}=\mathrm{TP}/(\mathrm{TP}+\mathrm{FN})$ and
+$\mathrm{FPR}=\mathrm{FP}/(\mathrm{FP}+\mathrm{TN})$.
+
+\begin{table}[htbp]
+\centering
+\begin{threeparttable}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\textwidth}{@{}
+>{\hsize=1.8\hsize\linewidth=\hsize\raggedright\arraybackslash}X
+*{2}{>{\hsize=0.8\hsize\linewidth=\hsize\centering\arraybackslash}X}
+*{4}{>{\hsize=0.9\hsize\linewidth=\hsize\centering\arraybackslash}X}@{}}
+\toprule
+\textbf{Method} & \multicolumn{2}{c}{\textbf{Accuracy}} &
+\multicolumn{4}{c}{\textbf{Costs}} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-7}
+ & \shortstack{TPR\\(\%)} & \shortstack{FPR\\(\%)} &
+\shortstack{Preproc.\\(s)} & \shortstack{Prover\\(s)} &
+\shortstack{Verifier\\(ms)} & \shortstack{Proof size\\(KB)} \\
+\midrule
+\rowcolor{black!5}
+\multicolumn{7}{@{}l@{}}{\textbf{Proximity proofs}\quad
+For query $y$, $\exists x\in D:\ \norm{x-y}_2\le\tau$.} \\
+CP-SNARK~\cite{benarroch2019membership} & 100\tnote{a} & 0\tnote{a} &
+110.577 & 19.260\tnote{b} & 26.7 & 4.85 \\
+Ours (Flock~\cite{flockcode}\newline + Merkle) & 100\tnote{a} & 0\tnote{a} &
+2.351 & 0.366\tnote{b} & 45.7 & 294.58 \\
+\midrule
+\rowcolor{black!5}
+\multicolumn{7}{@{}l@{}}{\textbf{Non-proximity proofs}\quad
+For query $y$, $\forall x\in D:\ \norm{x-y}_2>\tau$.} \\
+{\color{red}V3DB~\cite{v3db2026}\newline (trained)} & {\color{red}82.77} & {\color{red}5.19} & {\color{red}365.69\tnote{c}} &
+{\color{red}1113.87} & {\color{red}23.6} & {\color{red}209.90} \\
+\midrule
+\textbf{Ours 1} (LSH +\newline Poly Encoding) & 63.13 & 9.78 &
+106.564\tnote{d} & \textbf{0.35} & 240.8 & 294.70 \\
+\textbf{Ours 2} (Above +\newline Exact-Flock fallback) & 100 & 9.78 &
+106.798\tnote{d} & \textbf{4.88}\tnote{e} & 155.0\tnote{e} & 478.22\tnote{e} \\
+\textbf{Ours 3} (32 tables,\newline simpler \& small P size) & 100 & 9.38 &
+27.102\tnote{d} & \textbf{5.91}\tnote{e} & 32.3\tnote{e} & 257.91\tnote{e} \\
+{\color{green!50!black}\textbf{Ours 4} (32 tables,\newline $E=29$)\tnote{f}} &
+{\color{green!50!black}100} & {\color{green!50!black}3.19} &
+{\color{green!50!black}$\approx27.102$} & {\color{green!50!black}$\mathbf{\approx8.98}$} &
+{\color{green!50!black}$\approx20.6$} & {\color{green!50!black}$\approx359.70$} \\
+{\color{green!50!black}\textbf{Ours 5} (32 tables,\newline $E=30$)\tnote{f}} &
+{\color{green!50!black}100} & {\color{green!50!black}1.40} &
+{\color{green!50!black}$\approx27.102$} & {\color{green!50!black}$\mathbf{\approx10.12}$} &
+{\color{green!50!black}$\approx15.8$} & {\color{green!50!black}$\approx397.02$} \\
+{\color{green!50!black}\textbf{Ours 6} (32 tables,\newline $E=31$)\tnote{f}} &
+{\color{green!50!black}100} & {\color{green!50!black}0.60} &
+{\color{green!50!black}$\approx27.102$} & {\color{green!50!black}$\mathbf{\approx11.00}$} &
+{\color{green!50!black}$\approx11.8$} & {\color{green!50!black}$\approx425.51$} \\
+\bottomrule
+\end{tabularx}
+\caption{Summary of proximity and non-proximity proof accuracy and costs.
+KB denotes 1,000 bytes instead of 1,024 bytes.}
+\label{tab:summary}
+\begin{tablenotes}[flushleft]\footnotesize
+\item[a] Recall that for Proximity proof, we prove both membership and distance i.e. some property. Both are exact, no accuracy issue.
+\item[b] CP-SNARK includes the selected member's RSA witness computation:
+$18.653+0.607=19.260$ seconds.
+(Section~\ref{sec:proximity-performance}).
+\item[c] {\color{red}Trained-index accuracy is 88.8\% (TP 413, FP 26, TN 475,
+FN 86). Costs are a verified single run for query 574. Preproc. records native
+circuit compilation only; database training/capacity assignment and snapshot loading/list
+commitments add 23.926 s and 0.542 s, respectively. The native
+call, including gadget allocation, witness assignment, compilation, proving,
+compression, and verification, took 1583.25 s. Proof size is compressed;
+verification uses the uncompressed proof. Whole-process peak RSS is 8.28 GiB;
+peak memory footprint, including compressed/swapped memory, is 35.33 GiB.}
+\item[d] The three methods in details: Ours 1 is our pure LSH, with 128 tables and parameter optimizations. Ours 2 is this 128 LSH combined with Exact-Flock. 
+Using such Combination can eliminate FN since Exact-Flock never FN. Ours 3 is our 32 tables version without fancy optimizations like table weight .etc; it sacrifices some accuracy but is natural; moreover, proof size is better.
+\item[e] Means over the 499 actually far queries. Prover time is the
+mean and verifier time is the mean i.e. expected time. The Proof size is also the mean, but maybe maximum is more reasonable?
+\item[f] {\color{green!50!black}Ours 4--6 retain Ours 3's 32 tables, one width,
+and equal weights, with Exact-Flock fallback. Costs marked $\approx$ are
+estimates from historical branch costs, not new benchmark results; preprocessing
+is reused as an estimate. FPR is computed from saved classifications of the
+501 near queries. TPR is 100\% under the existing exact-fallback semantics.}
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+Here, \textbf{Ours 1} denotes the 128-table low-FP profile LSH$_2$ (LFP)
+from Section~\ref{sec:prepared-lsh}; \textbf{Ours 2} is its hybrid from
+Section~\ref{sec:hybrid-fallback}. \textbf{Ours 3} is the 32-table, $E=27$
+hybrid from Section~\ref{sec:hybrid32}.
+
+{\color{green!50!black}\textbf{Ours 4--6: stricter false-positive targets.}
+We change only the empty-table threshold, selecting the smallest integer $E$
+with empirical FPR at most 5\%, 3\%, and 1\%, respectively. The resulting
+thresholds are 29, 30, and 31, with 16, 7, and 3 false positives out of 501
+near queries. Among the 499 far queries, the LSH/Exact-Flock routing counts
+are 125/374, 77/422, and 40/459. These are tuning-set results from the saved
+empty-table counts, not held-out guarantees.
+
+To estimate costs without a new proof-system benchmark, let
+$n_E\in\{125,77,40\}$ be the LSH count. For prover time, verifier time, or
+proof size, we use the same mixture:
+\[
+  \widehat{C}_E=
+  \frac{n_E\,(E/27)\,\overline{C}_{\mathrm{LSH},27}
+        +(499-n_E)\,\overline{C}_{\mathrm{Exact}}}{499}.
+\]
+The historical $E=27$ branch means are 0.098694 s and 11.943369 s for the
+prover, 56.4247 ms and 7.1902 ms for the verifier, and 66.9282 KB and
+455.8987 KB for the complete serialized proofs, respectively. Prover times
+include classification, routing, fallback scanning, serialization, and local
+IPC. We approximate LSH cost as proportional to the number of openings and
+hold the Exact-Flock branch cost fixed; fixed overheads and parallel scheduling
+can cause actual timings to differ. Compact LSH proofs continue to omit the
+static $C$ and $D_X$. Preprocessing stays approximately 27.102 s because the
+same 32 database polynomials and prover services are prepared before queries.
+All estimated query costs are means over the 499 far queries, excluding near
+queries and false-positive proofs. More fallbacks increase prover time and
+proof size, while reducing mean verifier time because the historical
+Exact-Flock verifier is faster. The cost inputs and calculations are retained
+in \path{artifacts/hybrid32_fpr/estimates.json}.}
+
+Again, I think FN is what we care (since high FN means that we can not provide proof even there should be one) and FP is what the customer care (since high FP means that we, as prover, is not trustworthy). 
+Thus, by having our Hybrid, we can deal with FN, so we should have as smaller FP as possible (although this increases Prover time). As saying, doing so leads to somehow $95\%$ accuracy as we want. So, it seems like Ours 3 appears most reasonable.

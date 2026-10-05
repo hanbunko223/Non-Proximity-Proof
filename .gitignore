@@ -1,0 +1,64 @@
+# Runtime artifacts
+artifacts/
+results/
+
+# Native builds
+**/target/
+**/cmake-build-*/
+SNARKPEG_Commit/kzh_gnark/zkcnn_kzh_cli
+*.dylib
+*.so
+
+# Trusted setup and generated proof material
+*.srs
+**/snapshot*/
+SNARKPEG_Commit/output/
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Raw datasets are not part of the compact repository
+*.hdf5
+
+# OS/editor files
+.DS_Store
+*.swp
+
+# Reproducible input vectors (small sampling indices and labels are tracked)
+/data/sift_100k_1k/database_centered*
+/data/sift_100k_1k/queries_centered*
+*.hdf5.part
+
+# Local caches, editor state, and the redundant upstream clone.
+# The required CPSNARK sources and licenses are vendored under proximity_cpsnark.
+/tmp/
+/.vscode/
+/cpsnarks-set/
+.idea/
+**/build/
+*.o
+*.a
+*.dll
+*.exe
+*.whl
+*.egg-info/
+
+# LaTeX build intermediates; retain source and the reports themselves.
+/report/*.aux
+/report/*.bbl
+/report/*.blg
+/report/*.fdb_latexmk
+/report/*.fls
+/report/*.log
+/report/*.out
+/report/*.synctex.gz
+
+# Local credentials and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key

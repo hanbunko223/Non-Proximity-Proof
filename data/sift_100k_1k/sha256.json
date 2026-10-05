@@ -1,0 +1,12 @@
+{
+  "database_centered.txt": "56cdc47af036feb00045ada105f3fbbf4d7b5d3548b9697680bf8e6c8425eb4d",
+  "database_centered_int16.npy": "95a951da51766973761df7f19a91bb0c98ad1ad7131c6a56eeb4db186b82399a",
+  "database_original_indices.npy": "8a482a025e76fd7c5dfa083a21b5a313333e0a1dda4238896bf43df2c7e39484",
+  "metadata.json": "e2e1acc7a6c389932395a07a93f32142388acf27042a2b79bd4100f1df453463",
+  "nearest_distance_squared.npy": "61747fb3b0e2c03699c33579236f52cd5f0d905774dc3a9fff9326a3cfeb3b87",
+  "nearest_original_db_indices.npy": "e29ae73cee3a52a1e4af06761a581ad5c335544e4180fb6eccef01e7b5d1c44a",
+  "nearest_subset_indices.npy": "cd33b42f33dbf70a949870f742176cbc66f00bc27a17abad4bcb734322ba9ab5",
+  "queries_centered.txt": "097b41061d39a21b1917e48b37861c10ef2430ab17ef4f4625afcf182324e100",
+  "queries_centered_int16.npy": "25875e8e1be0ea94350115182060d11eda96e7703e1ac564f4638b9d4b81b0fd",
+  "query_original_indices.npy": "06af9d139f1ae727605505c081a1fb64c82b6e768a0c869f6f26836234d55e0d"
+}

@@ -1,0 +1,13 @@
+{
+  "false_positive_queries_proved": 0,
+  "far_queries": 499,
+  "mean_prover_seconds": 4.8781865126687105,
+  "method": "LFP+Exact-Flock",
+  "prior_database_binding_added": false,
+  "route_counts": {
+    "exact_flock": 184,
+    "lattice": 315
+  },
+  "timing_scope": "Full hybrid response, including failed lattice classification on fallback, exact scan, witness/proof generation, serialization, file output and IPC. Preprocessing, initialization, compilation and verification excluded.",
+  "verified_certificates": 499
+}

@@ -1,0 +1,171 @@
+\section{Additional Discussions}
+\label{sec:additional-discussions}
+
+Now we have two small problems:
+
+\subsection{Parameter Tuning}
+
+For accuracy we tuned and optimized the parameters for the 128-table profiles. 
+Searching many configurations can favor accidental features of those queries,
+so these results do not establish performance on unseen queries. This is kind of an 
+over-enginnering and we might went too far on optimization.
+
+Although database-specific indexing is natural for a fixed committed database, we can trade some 
+accuracy for simpler parameter settings to avoid this. Moreover, current 128 tables lead to large 
+proof size.
+
+\subsection{Proof Size and a Simpler 32-Table Profile}
+
+Compact serialization removes repeated $C,D_X$ from each query certificate,
+as described in Section~\ref{sec:prepared-lsh}. The remaining payload still
+grows with the number of opened tables: at this database size, each opening
+contributes 2,080 binary bytes plus its JSON entry. Reducing the table count
+can therefore reduce communication, online proving work, and stored prover
+state.
+
+\methodfield{Fixed-width, equal-weight construction}
+We implement the simpler profile in \texttt{lfp32/}, named LFP32. It uses
+the first 32 tables of the existing seed-7 projection manifest, the same
+32-dimensional $E_8^4$ nearest-point hash, and one width multiplier
+$\alpha=4.6$ for every table, giving width
+$4.6\sqrt{49{,}460}\simeq1{,}023.02$. All table weights are one. Starting
+from the saved 32-table configuration, we keep its width and projections
+fixed and evaluate only the 32 possible empty-table thresholds. The selected
+threshold is $E=27$, whose FP count is closest to the target 50:
+\[
+  \text{classify far}\quad\Longleftrightarrow\quad
+  \sum_{t=0}^{31}\mathbf{1}[P_t(h_t(q))\ne0]\ge27.
+\]
+As before, labels use checked 196-bit packing, and trusted preprocessing
+constructs and commits all table polynomials before queries arrive.
+
+Increasing the threshold from 24 to 27 reduces FP from 100 to 47, while FN
+rises from 112 to 245 (Table~\ref{tab:lfp32-accuracy}). The new false-positive
+rate is $47/501=9.38\%$ among near queries, and far-query recall is
+$254/499=50.90\%$. Its lower 70.8\% overall accuracy is the intended
+trade-off for the low-FP objective. These remain tuning-set measurements;
+the width itself also came from the earlier tuning experiment.
+\par
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Same 32 tables, one width, and equal weights; only the threshold changes.}
+\label{tab:lfp32-accuracy}
+\begin{tabular}{lrrrrr}
+\toprule
+Profile & TP & FP & TN & FN & Accuracy \\
+\midrule
+Earlier threshold $E=24$ & 387 & 100 & 401 & 112 & 78.8\% \\
+LFP32, threshold $E=27$ & 254 & 47 & 454 & 245 & 70.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\methodfield{Proof and measured performance}
+For an accepted query, the prover opens the first 27 empty tables in ascending
+table-ID order, using the compact format. If fewer than 27 tables are empty,
+it returns no certificate. The shared verifier checks distinct sorted IDs,
+nonzero evaluations, recomputed query labels, valid KZH openings, snapshot
+binding, and sufficient weight under the expected profile. Thus every
+generated accepted-query certificate uses exactly 27 openings; the verifier's
+general weighted rule also accepts a valid larger set that meets the same
+threshold. It never takes the threshold from the prover.
+
+Table~\ref{tab:lfp32-performance} uses the same measurement scope as
+Table~\ref{tab:compact-lsh-performance}: the full 100,000-vector snapshot,
+eight workers, and medians of 20 subsequent requests for query 574. This
+query is genuinely far and has 30 empty tables; only 27 are opened. The
+65,403-byte certificate includes every referenced compact artifact and the
+JSON envelope. The first proof after readiness took 86.8 ms.
+\par
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Measured 32-table LFP32 proof system with 27 compact openings.}
+\label{tab:lfp32-performance}
+\begin{tabular}{lrrrr}
+\toprule
+Method & Prover (s) & Verifier (ms) & Proof (KiB) & RAM (GiB) \\
+\midrule
+LFP32 & 0.0839 & 56.8 & 63.9 & 0.410 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+New database preprocessing took 26.584 seconds, reusing the existing SRS.
+Before queries, prover and verifier process initialization took 0.365 and
+0.278 seconds, respectively. Verifier peak RSS was 34.5 MiB. These costs are
+separate from online timing. The certificate is about 77.8\% smaller than
+the compact LSH$_2$ certificate for query 574, with a similar observed FP
+count (47 versus 49), but more genuinely far queries are rejected (245
+versus 184). The next subsection measures the hybrid response time when these
+rejections proceed to Exact-Flock.
+
+All 32,000 query labels agree across Go and the preserved C++/NumPy hash.
+The full snapshot reproduces every saved bucket flag, score, and decision
+for all 1,000 queries. Ten additional accepted queries produced valid fresh
+certificates, and rejected queries produced no openings. Small and full-size
+checks cover query binding, malformed proofs, insufficient or duplicate
+table IDs, zero evaluations, altered openings, and wrong snapshots. LSH$_1$
+and LSH$_2$ retain their original frozen profiles, and the original 16-table
+implementation and dataset files remain unchanged. Threshold-search results,
+raw timings, and validation records are in
+\texttt{artifacts/lattice\_compact/lfp32/} and the shared validation files.
+\par
+
+\subsection{32-Table LSH with Exact-Flock Fallback}
+\label{sec:hybrid32}
+
+We combine each fixed-width, equal-weight 32-table profile with Exact-Flock,
+using thresholds $E=24$ and $E=27$. An accepted query receives a compact
+lattice certificate with $E$ openings. A rejected query immediately proceeds
+to Exact-Flock without generating lattice openings. This recovers false
+negatives: genuinely far queries that LSH cannot certify. False positives
+are actually near queries accepted by LSH, and are excluded from this
+benchmark, as in Section~\ref{sec:hybrid-fallback}.
+
+Both hybrids process the same 499 genuinely far queries in ascending index
+order, using the unchanged 100,000-vector SIFT128 database, squared radius
+49,460, and eight workers. The $E=24$ profile routes 387 queries to lattice
+proofs and 112 to Exact-Flock; $E=27$ routes 254 and 245, respectively.
+Ground truth selects and validates the benchmark workload, while runtime
+routing depends only on the query and the classifier outcome. Each hybrid
+runs independently and generates fresh proofs for every request, including
+queries requiring fallback in both runs.
+
+All database loading, snapshot loading, circuit construction, and
+query-independent preparation finish before requests begin. The mean is
+computed directly from the 499 measured hybrid responses, using the timing
+definition of Table~\ref{tab:hybrid-mean}: classification and routing,
+fallback distance scanning, witness generation, commitments and openings,
+serialization, proof-file output, and local IPC are included. Preprocessing,
+initialization, compilation, and verification are excluded. Every generated
+certificate is verified outside the prover timer. Exact-Flock retains the
+existing prototype's database-binding assumptions. Raw per-query timings
+and verified checkpoints are retained in \texttt{artifacts/hybrid32/}.
+
+% BEGIN MEASURED HYBRID32 MEANS
+
+Table~\ref{tab:hybrid32-mean} reports the two measured means. The stricter
+threshold increases the average because more genuinely far queries require
+the exact fallback. All 998 certificates verified, with the expected routing
+counts. An initial disk-space interruption was resumed from the last verified
+checkpoint; incomplete attempts are excluded.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Mean hybrid prover response time over the 499 genuinely far queries
+for the two 32-table profiles.}
+\label{tab:hybrid32-mean}
+\begin{tabular}{lr}
+\toprule
+Hybrid & Mean prover time (s) \\
+\midrule
+32-table LSH ($E=24$) + Exact-Flock & \textbf{2.63} \\
+32-table LSH ($E=27$) + Exact-Flock & \textbf{5.91} \\
+\bottomrule
+\end{tabular}
+\end{table}

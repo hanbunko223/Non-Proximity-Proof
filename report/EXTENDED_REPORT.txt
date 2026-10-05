@@ -1,0 +1,96 @@
+Extended report: Proximity Proof, Hybrid, Additional Discussions, and Summary
+
+The original main.tex, main.pdf, references.bib, and existing build files are
+preserved unchanged.
+
+Read main_extended.pdf for the complete extended report. Edit
+proximity_hybrid.tex, additional_discussions.tex, and summary.tex to revise the added
+sections. New references are isolated in proximity_references.bib.
+
+main_extended.tex starts from the original main.tex, includes the new sections
+before the bibliography, and adds the supplementary bibliography. The later
+16-table LSH performance update is marked in blue throughout the methods,
+experiment, performance table, Discussion, and relevant Hybrid text. Original
+main.tex and main.pdf remain unchanged. The subsequent compact LSH_1/LSH_2
+performance update is also marked in blue. Section 7 (Additional Discussions)
+uses normal black text and adds the measured 32-table E=24/E=27 hybrid means.
+
+To rebuild from this directory:
+
+  latexmk -pdf -interaction=nonstopmode -halt-on-error main_extended.tex
+
+The new text uses the frozen LLSH and LFP profiles under the names LSH_1 and
+LSH_2. Compact proof performance was remeasured for those methods, and a new
+32-table, single-width, equal-weight LFP32 profile was tuned to 47 FP and
+benchmarked with its own full SIFT snapshot. Other method measurements remain
+historical, including Table 8's 128-table hybrid means. Section 7 adds new
+499-query measurements for the two 32-table hybrids. Sources include:
+
+  proximity_cpsnark/{README,RESULTS,QUERY_TIMING}.md
+  proximity_flock/{README,RESULTS,PREPROCESSING,QUERY_TIMING}.md
+  artifacts/lsh_optimized/
+  llsh/PROOFS.md
+  llsh/profile.json
+  lfp/profile.json
+  artifacts/lattice_proofs/REPORT.md
+  artifacts/lattice_compact/{llsh,lfp,lfp32}/benchmark.json
+  artifacts/lattice_compact/REPORT.md
+  lfp32/{README.md,profile.json}
+  artifacts/lattice_compact/lfp32/threshold_search.json
+  artifacts/hybrid_farness/{llsh,lfp}/summary.json
+  artifacts/hybrid32/{e24,e27}/summary.json
+  artifacts/hybrid32/{README.md,audit.json}
+
+The report distinguishes online witness construction from proof generation,
+16-table setup from 128-table setup, and tuning-set hybrid accuracy from
+cryptographic soundness. The Flock proximity backend's lack of a zero-knowledge
+guarantee and Exact-Flock's existing database-binding assumptions are retained.
+
+Section 8 (Summary) reproduces the grouped accuracy/cost table requested from
+the reference image. Its "Ours 1" and "Ours 2" mean the 128-table LFP profile
+and its Exact-Flock hybrid, respectively, as identified by the image's 0.35 s
+and 4.88 s prover times. All proof sizes in this summary use decimal KB.
+The proximity 100/0 rates describe exact predicates, not a new accuracy test.
+Hybrid verification was newly timed on all 499 saved full-format certificates;
+proof generation and historical prover times were not rerun. Reproduce this
+read-only-certificate benchmark with scripts/summary_measurements.py. Raw
+verification records and complete-payload sizes are in artifacts/report_summary/.
+The Summary table also includes "Ours 3": the 32-table E=27 compact hybrid.
+Its prover mean remains the recorded 5.91 s; verification was newly measured
+on its 499 saved certificates with --profile lfp32-e27. Those read-only replay
+results and full payload sizes are in artifacts/report_summary/lfp32_e27/.
+
+The trained V3DB update is marked in red in main_extended.tex and summary.tex.
+It replaces the first-row/round-robin index and fixed constant codewords with
+trained IVF centers and residual PQ codebooks. M=8, K=256, n_list=2048,
+n_probe=16, the dataset and radius remain fixed. Its 1,000-query accuracy is
+88.8% (TP=413, FP=26, TN=475, FN=86). Capacity-constrained assignment
+limits each list to 64 rows and preserves the original native circuit shape.
+
+The full query-574 proof has now completed and verified with eight workers.
+Native circuit compilation: 365.69 s; backend prover: 1113.87 s;
+verifier: 23.6 ms; compressed proof: 204.98 KiB / 209.90 KB;
+whole-process peak RSS: 8.28 GiB; macOS peak memory footprint (including
+compressed/swapped memory): 35.33 GiB. Training took 23.926 s, and snapshot
+loading/list commitments took 0.542 s. The one-shot native call took
+1583.25 s. The report explicitly distinguishes backend prove/build
+timers from full first-query latency and initialization, and compressed proof
+size from verification of the uncompressed proof.
+
+The larger capacity-256 attempt was stopped when the user requested the
+original array dimensions; it did not produce proof timings. Its logs remain
+in artifacts/v3db_trained_pq/. The PQ-only fixed-layout control achieved
+65.2% and is retained in artifacts/v3db_pq_only/. Current evidence is in:
+
+  artifacts/v3db_capacity64/accuracy.json
+  artifacts/v3db_capacity64/trained_index.npz
+  artifacts/v3db_capacity64/proof_performance.json
+  artifacts/v3db_capacity64/proof_preparation.json
+  artifacts/v3db_capacity64/proof_status.json
+  artifacts/v3db_capacity64/proof_resource_history.jsonl
+  artifacts/v3db_capacity64/proof.stdout.log
+  artifacts/v3db_capacity64/proof.stderr.log
+  artifacts/v3db_capacity64/{prove.py,run_proof.py,update_report.py}
+
+Original main.tex and main.pdf remain unchanged. The extended report before
+this retry is preserved under artifacts/v3db_capacity64/report_before/.
