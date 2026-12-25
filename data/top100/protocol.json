@@ -1,0 +1,27 @@
+{
+  "seed": 20261203,
+  "rng": "NumPy PCG64/default_rng",
+  "n": 1000000,
+  "d": 128,
+  "k": 100,
+  "source_query_ids": [
+    6194,
+    5624,
+    3762,
+    2129,
+    6438,
+    7729,
+    2628,
+    8319,
+    9636,
+    4838
+  ],
+  "sampling": "10 without replacement from 799 unused source queries; excludes original 1000-query pool, all 100 forest development queries, original held-out query, and later 100-query benchmark",
+  "radius_policy": "T=exact 100th squared distance; answers <=T and omitted points >=T",
+  "initial_requests_per_query": 1,
+  "warm_repetitions": 3,
+  "workers": 8,
+  "forest_manifest_sha256": "8708f02a164b218d15472979dbe8e0354e3f9c1a50bbfbbbc4f453a50ad055cb",
+  "source_sha256": "dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984",
+  "context_note": "Only public pin data is used. Machine-specific index paths have been removed from the historical manifest."
+}

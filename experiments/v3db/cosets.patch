@@ -1,0 +1,227 @@
+--- a/src/fri/oracle.rs
++++ b/src/fri/oracle.rs
+@@ -88,6 +88,25 @@
+         fft_root_table: Option<&FftRootTable<F>>,
+     ) -> Self {
+         let degree = polynomials[0].len();
++        if !blinding && cap_height >= rate_bits && rate_bits == 3
++            && degree >= (1 << 17) && polynomials.len() >= 80 {
++            let mut digests = Vec::with_capacity(2*((degree << rate_bits)-(1 << cap_height)));
++            let mut cap = Vec::with_capacity(1 << cap_height);
++            let omega = F::primitive_root_of_unity(log2_strict(degree) + rate_bits);
++            for block in 0..1usize << rate_bits {
++                let i = reverse_bits(block, rate_bits);
++                let shift = F::coset_shift() * omega.exp_u64(i as u64);
++                let mut rows = Self::coset_rows(&polynomials, shift);
++                reverse_index_bits_in_place(&mut rows);
++                let tree: MerkleTree<F, C::Hasher> = MerkleTree::new(rows, cap_height - rate_bits);
++                digests.extend(tree.digests);
++                cap.extend(tree.cap.0);
++            }
++            let merkle_tree = MerkleTree {
++                leaves: Vec::new(), digests, cap: crate::hash::merkle_tree::MerkleCap(cap),
++            };
++            return Self { polynomials, merkle_tree, degree_log: log2_strict(degree), rate_bits, blinding };
++        }
+         let lde_values = timed!(
+             timing,
+             "FFT + blinding",
+@@ -109,6 +128,24 @@
+             rate_bits,
+             blinding,
+         }
++    }
++
++    pub(crate) fn coset_rows(polys: &[PolynomialCoeffs<F>], shift: F) -> Vec<Vec<F>> {
++        let cols: Vec<Vec<F>> = polys.par_iter().map(|p| p.coset_fft(shift).values).collect();
++        transpose(&cols)
++    }
++
++    // For the two large oracles only, derive the requested Merkle leaf
++    // directly from the same coefficients at the bit-reversed point.
++    pub(crate) fn initial_row(&self, index: usize) -> Vec<F> {
++        if !self.merkle_tree.leaves.is_empty() {
++            return self.merkle_tree.get(index).to_vec();
++        }
++        assert!(!self.blinding);
++        let bits = self.degree_log + self.rate_bits;
++        let omega = F::primitive_root_of_unity(bits);
++        let x = F::coset_shift() * omega.exp_u64(reverse_bits(index, bits) as u64);
++        self.polynomials.iter().map(|p| p.eval(x)).collect()
+     }
+ 
+     pub(crate) fn lde_values(
+@@ -220,10 +257,7 @@
+         );
+ 
+         let fri_proof = fri_proof::<F, C, D>(
+-            &oracles
+-                .par_iter()
+-                .map(|c| &c.merkle_tree)
+-                .collect::<Vec<_>>(),
++            oracles,
+             lde_final_poly,
+             lde_final_values,
+             challenger,
+--- a/src/fri/prover.rs
++++ b/src/fri/prover.rs
+@@ -22,7 +22,7 @@
+ 
+ /// Builds a FRI proof.
+ pub fn fri_proof<F: RichField + Extendable<D>, C: GenericConfig<D, F = F>, const D: usize>(
+-    initial_merkle_trees: &[&MerkleTree<F, C::Hasher>],
++    initial_merkle_trees: &[&crate::fri::oracle::PolynomialBatch<F, C, D>],
+     // Coefficients of the polynomial on which the LDT is performed. Only the first `1/rate` coefficients are non-zero.
+     lde_polynomial_coeffs: PolynomialCoeffs<F::Extension>,
+     // Evaluation of the polynomial on the large domain.
+@@ -206,7 +206,7 @@
+     C: GenericConfig<D, F = F>,
+     const D: usize,
+ >(
+-    initial_merkle_trees: &[&MerkleTree<F, C::Hasher>],
++    initial_merkle_trees: &[&crate::fri::oracle::PolynomialBatch<F, C, D>],
+     trees: &[MerkleTree<F, C::Hasher>],
+     challenger: &mut Challenger<F, C::Hasher>,
+     n: usize,
+@@ -227,7 +227,7 @@
+     C: GenericConfig<D, F = F>,
+     const D: usize,
+ >(
+-    initial_merkle_trees: &[&MerkleTree<F, C::Hasher>],
++    initial_merkle_trees: &[&crate::fri::oracle::PolynomialBatch<F, C, D>],
+     trees: &[MerkleTree<F, C::Hasher>],
+     mut x_index: usize,
+     fri_params: &FriParams,
+@@ -235,7 +235,7 @@
+     let mut query_steps = Vec::new();
+     let initial_proof = initial_merkle_trees
+         .iter()
+-        .map(|t| (t.get(x_index).to_vec(), t.prove(x_index)))
++        .map(|t| (t.initial_row(x_index), t.merkle_tree.prove(x_index)))
+         .collect::<Vec<_>>();
+     for (i, tree) in trees.iter().enumerate() {
+         let arity_bits = fri_params.reduction_arity_bits[i];
+--- a/src/hash/merkle_tree.rs
++++ b/src/hash/merkle_tree.rs
+@@ -231,7 +231,7 @@
+     pub fn prove(&self, leaf_index: usize) -> MerkleProof<F, H> {
+         let cap_height = log2_strict(self.cap.len());
+         let siblings =
+-            merkle_tree_prove::<F, H>(leaf_index, self.leaves.len(), cap_height, &self.digests);
++            merkle_tree_prove::<F, H>(leaf_index, self.digests.len()/2 + self.cap.len(), cap_height, &self.digests);
+ 
+         MerkleProof { siblings }
+     }
+--- a/src/plonk/prover.rs
++++ b/src/plonk/prover.rs
+@@ -234,6 +234,8 @@
+     let lookup_polys =
+         compute_all_lookup_polys(&witness, &deltas, prover_data, common_data, has_lookup);
+ 
++    drop(witness);
++    drop(partial_products_and_zs);
+     let zs_partial_products_lookups = if has_lookup {
+         [zs_partial_products, lookup_polys].concat()
+     } else {
+@@ -681,8 +683,22 @@
+     let lut_re_poly_evals_refs: Vec<&[F]> =
+         lut_re_poly_evals.iter().map(|v| v.as_slice()).collect();
+ 
+-    let points_batches = points.par_chunks(BATCH_SIZE);
+-    let num_batches = points.len().div_ceil(BATCH_SIZE);
++    let fixed = &prover_data.constants_sigmas_commitment;
++    let small_fixed = fixed.merkle_tree.leaves.is_empty();
++    let small_wires = wires_commitment.merkle_tree.leaves.is_empty();
++    let stride = if small_fixed || small_wires { next_step } else { 1 };
++    let mut ordered: Vec<Vec<F>> = (0..lde_size).map(|_| Vec::new()).collect();
++    for part in 0..stride {
++    let shift = F::coset_shift() * points[part];
++    let static_rows = if small_fixed {
++        PolynomialBatch::<F,C,D>::coset_rows(&fixed.polynomials, shift)
++    } else { Vec::new() };
++    let wire_rows = if small_wires {
++        PolynomialBatch::<F,C,D>::coset_rows(&wires_commitment.polynomials, shift)
++    } else { Vec::new() };
++    let part_points: Vec<F> = points.iter().skip(part).step_by(stride).copied().collect();
++    let points_batches = part_points.par_chunks(BATCH_SIZE);
++    let num_batches = part_points.len().div_ceil(BATCH_SIZE);
+ 
+     let quotient_values: Vec<Vec<F>> = points_batches
+         .enumerate()
+@@ -694,7 +710,7 @@
+             );
+ 
+             let indices_batch: Vec<usize> =
+-                (BATCH_SIZE * batch_i..BATCH_SIZE * batch_i + xs_batch.len()).collect();
++                (BATCH_SIZE * batch_i..BATCH_SIZE * batch_i + xs_batch.len()).map(|j| part + j*stride).collect();
+ 
+             let mut shifted_xs_batch = Vec::with_capacity(xs_batch.len());
+             let mut local_zs_batch = Vec::with_capacity(xs_batch.len());
+@@ -712,12 +728,14 @@
+             for (&i, &x) in indices_batch.iter().zip(xs_batch) {
+                 let shifted_x = F::coset_shift() * x;
+                 let i_next = (i + next_step) % lde_size;
+-                let local_constants_sigmas = prover_data
+-                    .constants_sigmas_commitment
+-                    .get_lde_values(i, step);
++                let local_constants_sigmas = if small_fixed {
++                    static_rows[i / stride].as_slice()
++                } else { fixed.get_lde_values(i, step) };
+                 let local_constants = &local_constants_sigmas[common_data.constants_range()];
+                 let s_sigmas = &local_constants_sigmas[common_data.sigmas_range()];
+-                let local_wires = wires_commitment.get_lde_values(i, step);
++                let local_wires = if small_wires {
++                    wire_rows[i / stride].as_slice()
++                } else { wires_commitment.get_lde_values(i, step) };
+                 let local_zs_partial_and_lookup =
+                     zs_partial_products_and_lookup_commitment.get_lde_values(i, step);
+                 let next_zs_partial_and_lookup =
+@@ -807,7 +825,12 @@
+         })
+         .collect();
+ 
+-    transpose(&quotient_values)
++    assert_eq!(quotient_values.len(), lde_size / stride);
++    for (j,row) in quotient_values.into_iter().enumerate() {
++        ordered[part + stride*j] = row;
++    }
++    }
++    transpose(&ordered)
+         .into_par_iter()
+         .map(PolynomialValues::new)
+         .map(|values| values.coset_ifft(F::coset_shift()))
+--- a/src/plonk/circuit_builder.rs
++++ b/src/plonk/circuit_builder.rs
+@@ -1020,11 +1020,27 @@
+ 
+         forest.compress_paths();
+ 
+-        let wire_partition = forest.wire_partition();
+-        (
+-            wire_partition.get_sigma_polys(degree_log, k_is, subgroup),
+-            forest,
+-        )
++        assert_eq!(1usize << degree_log,degree);
++        let width = config.num_routed_wires;
++        assert!(width*degree < u32::MAX as usize);
++        let mut previous = vec![u32::MAX;forest.parents.len()];
++        for r in 0..degree {
++            for c in 0..width {
++                let root = forest.parents[r*config.num_wires+c];
++                previous[root] = (r*width+c) as u32;
++            }
++        }
++        let mut out = (0..width).map(|_| PolynomialValues::new(vec![F::ZERO;degree]))
++            .collect::<Vec<_>>();
++        for r in 0..degree {
++            for c in 0..width {
++                let root = forest.parents[r*config.num_wires+c];
++                let prev = previous[root] as usize;
++                out[prev%width].values[prev/width] = k_is[c]*subgroup[r];
++                previous[root] = (r*width+c) as u32;
++            }
++        }
++        (out, forest)
+     }
+ 
+     pub fn print_gate_counts(&self, min_delta: usize) {
