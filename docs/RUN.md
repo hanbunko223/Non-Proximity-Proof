@@ -38,15 +38,23 @@ The panel uses test rows 6194, 5624, 3762, 2129, 6438, 7729, 2628, 8319, 9636 an
 - `doctor` lists tools and packages, checks the ten public fixtures and reports whether the database is present and matches.
 - `prepare NAME` builds release binaries, prepares trusted local input and registers keys. Run it before the first proof. Setup can take minutes and is excluded from online measurements.
 - `run NAME` proves query 6194. `--panel` selects all ten frozen requests. VISTA uses all ten in both cases. A fresh directory appears under `runs/`. A final success message requires successful verifier processes.
-- `test NAME FILE` runs the WHIR regression suite after generating a fresh packet. Pass the 6194 packet generated with the same registration. After running Moment-WHIR, use `python bench.py test moment "$(ls -td runs/moment-* | head -1)/6194.bin"`. The kd and tree suites use the same interface.
+- `test NAME FILE` runs the WHIR regression suite after generating a fresh packet. Pass the 6194 packet generated with the same registration. After running Moment-WHIR, use `python bench.py test moment "$(ls -td runs/moment-* | head -1)/6194.bin"`. The `bruteforce`, `kd` and `tree` suites use the same interface.
 
 ## Exact systems
 
-The [exact runner](../tools/exact.py) compiles the C++ witness helper and deterministic two-means ordering, recreates the pinned row files and generates a fresh salted answer tree and blinded Ristretto commitments. The Moment-WHIR fixtures retain the historical public context. The trusted local key binds the fresh answer root and ordered data. For the tree variants, the second public digest is replaced by the SHA-256 of the newly enrolled tree key. All three verifier builds pin the appropriate local key before any proof is accepted.
+The [exact runner](../tools/exact.py) builds the deterministic two-means ordering and any required C++ witness helper, recreates the pinned row files and generates a fresh salted answer tree and blinded Ristretto commitments. The Bruteforce-WHIR and Moment-WHIR fixtures retain the historical public context. The trusted local key binds the fresh answer root and ordered data. For the tree variants, the second public digest is replaced by the SHA-256 of the newly enrolled tree key. All four verifier builds pin the appropriate local key before any proof is accepted.
 
 Each WHIR run stores a packet, expected statement, prover record and verification record per query. The prover record includes the internal phases and client wall time. Verifier process time includes startup and key parsing. This can be considerably longer than verification inside an already prepared service. A fixed profile can reject a query whose certificate exceeds capacity. The default Moment-WHIR and Moment Tree profiles each allow up to 32,768 records.
 
-The Moment Tree index can occupy about 6.7 GiB. Search uses sampled estimates to propose ranges. The proof uses exact checks. KDTree-WHIR uses a single balanced tree. The historical forest manifest provides a context digest. These three systems have no runtime dependency on a rotated forest.
+[Bruteforce-WHIR](../experiments/bruteforce_whir) can be prepared first or after Moment-WHIR. Its Rust service scans every registered row once per query, selects the top 100 and proves every singleton. The field `route` includes the full scan and selection. For this profile `intervals` and `checked_points` are 1,000,000, `skipped_points` is zero, `padded_rows` is 1,048,576 and `whir_elements` is 8,388,608. The padded domain and witness size count different objects. The packet includes a 13,396-byte statement followed by a 624 KiB proof frame.
+
+```sh
+python bench.py prepare bruteforce
+python bench.py run bruteforce --panel
+python bench.py test bruteforce "$(ls -td runs/bruteforce-* | head -1)/6194.bin"
+```
+
+The Moment Tree index can occupy about 6.7 GiB. Search uses sampled estimates to propose ranges. The proof uses exact checks. KDTree-WHIR uses a single balanced tree. The historical forest manifest provides a context digest. All four exact systems have no runtime dependency on a rotated forest.
 
 ## IVF-PQ systems
 

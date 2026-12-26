@@ -1,6 +1,6 @@
 # Non-Proximity Proof
 
-Eight CPU benchmarks for proving top-100 retrieval on **SIFT1M**. The three WHIR systems certify exact results under trusted registration. The other five certify specific approximate search procedures. A valid proof of an approximate search can still omit a closer point.
+Nine CPU benchmarks for proving top-100 retrieval on **SIFT1M**. The four WHIR systems certify exact results under trusted registration. The other five certify specific approximate search procedures. A valid proof of an approximate search can still omit a closer point.
 
 Start with **Moment-WHIR** to check a new machine. The runner downloads the dataset, creates fresh registration material locally, generates a proof and checks it in a separate process. No files from the original laptop are required.
 
@@ -31,12 +31,13 @@ python bench.py run moment
 
 The first request uses query **6194**. A successful run prints the output directory and verifies the entire expected public statement. To run all ten frozen queries, use `python bench.py run moment --panel`.
 
-## The eight methods
+## The nine methods
 
 Use the first column with `prepare` and then `run`. VISTA always runs all ten queries. Atlas uses a separate FAISS version.
 
 | CLI name | Method and code | Search and proof |
 |---|---|---|
+| `bruteforce` | [Bruteforce-WHIR](experiments/bruteforce_whir) | All 1,000,000 singleton intervals, exact signed gap checks and zero pruning |
 | `moment` | [Moment-WHIR](moment_whir/lookup/src) | Recursive two-means order, greedy moment intervals, specialized sumchecks, Artemis-style binding and hiding WHIR |
 | `kd` | [KDTree-WHIR](experiments/kdtree_whir/src) | One balanced k-d tree, bucket size four, exact enclosing boxes and point checks |
 | `tree` | [Moment Tree–WHIR](experiments/moment_tree_whir/src) | Guarded indexed moment search, exact integer checks and authenticated boxes |
@@ -51,6 +52,9 @@ Use the first column with `prepare` and then `run`. VISTA always runs all ten qu
 Prepare and run one method at a time. Allow about **45 GiB of free space** if keeping all indexes, dependency caches and builds. V3DB can put heavy pressure on a 16 GiB machine. Check memory available to Linux inside WSL2 before running it. These CPU profiles use eight workers and require no CUDA.
 
 ```bash
+python bench.py prepare bruteforce
+python bench.py run bruteforce --panel
+
 python bench.py prepare kd
 python bench.py run kd --panel
 
@@ -84,6 +88,8 @@ python3 -m venv .venv-atlas
 ## What the results mean
 
 The [frozen workload](data/top100/protocol.json) uses 1,000,000 vectors, 128 coordinates, squared Euclidean distance and ten proof queries. For the exact methods let $T$ be the largest squared distance among the 100 distinct returned rows. The proof establishes that every omitted row has squared distance at least $T$. Different choices among tied rows are valid. The regression driver checks the specific frozen answers, including their IDs.
+
+Bruteforce-WHIR checks one signed distance gap per registered row. It proves that the number of strictly closer rows in the entire database equals the number of strictly closer authenticated answers. It shares the registration with Moment-WHIR, so both methods can use the same keys. See the [singleton proof and test commands](experiments/bruteforce_whir/README.md).
 
 For a consecutive interval with $m$ gaps $g_i=\lVert x_i-q\rVert^2-T$, Moment-WHIR uses $U=\sum_i g_i$ and $V=\sum_i g_i^2$. When $U\ge0$ and $U^2\ge(m-1)V$, Cauchy–Schwarz rules out a negative gap. The proof handles strictly closer returned rows separately. See the [lookup argument](moment_whir/lookup/ARGUMENT.md) and [integer lemma](moment_whir/security/Moment.lean).
 

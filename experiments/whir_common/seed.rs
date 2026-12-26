@@ -1,10 +1,10 @@
-//! One fresh masked, salted RS oracle binds selection, slacks, frequencies
-//! and both sumcheck masks before drawing challenges.
+//! A masked, salted RS word binds the first DATA cells before lookup challenges.
 use super::*;
 use layout::{DATA, SALT};
 use p3_field::TwoAdicField;
 pub const HEIGHT: usize = 1 << 17;
-pub const LANES: usize = 256;
+pub const LANES: usize = layout::RS_LANES;
+const _: () = assert!(LANES.is_power_of_two() && DATA % LANES == 0);
 const TAIL: usize = 256;
 pub const Q: usize = 120;
 #[derive(Serialize, Deserialize, Clone)]
@@ -197,10 +197,10 @@ impl Probe {
     }
 }
 impl Probe {
-    // RS coefficients occupy a contiguous prefix. The last eight axes
+    // RS coefficients occupy a contiguous prefix. The low axes
     // select the stripe, the remaining axes evaluate a truncated power sum.
     pub fn at(&self, x: &[E]) -> E {
-        let (z, v) = x.split_at(x.len() - 8);
+        let (z, v) = x.split_at(x.len() - LANES.ilog2() as usize);
         let lane = layout::eq(v)
             .iter()
             .zip(&self.lane)

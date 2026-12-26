@@ -12,7 +12,7 @@ import sys
 from tools import dependencies as deps
 from tools import exact, graphs, ivf
 
-METHODS = ("moment", "kd", "tree", "v3db", "verirag", "atlas", "zkrag", "vista")
+METHODS = ("moment", "bruteforce", "kd", "tree", "v3db", "verirag", "atlas", "zkrag", "vista")
 ROOT = deps.ROOT
 
 

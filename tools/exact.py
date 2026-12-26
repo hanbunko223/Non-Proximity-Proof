@@ -1,4 +1,4 @@
-"""Prepare the three WHIR variants, prove and independently check frozen answers."""
+"""Prepare the four WHIR variants, prove and independently check frozen answers."""
 
 from pathlib import Path
 from hashlib import file_digest
@@ -15,6 +15,7 @@ BASE = ROOT / "moment_whir"
 LOOKUP = BASE / "lookup"
 VARIANTS = {
     "moment": (LOOKUP, "moment-lookup"),
+    "bruteforce": (LOOKUP, "bruteforce-whir"),
     "kd": (ROOT / "experiments/kdtree_whir", "kdtree-whir"),
     "tree": (ROOT / "experiments/moment_tree_whir", "moment-tree-whir"),
 }
@@ -46,6 +47,8 @@ def prepare(method):
     REG.mkdir(exist_ok=True)
     (BASE / "bin").mkdir(exist_ok=True)
     for src, dst in [("algorithm/kernel.cpp", "kernel"), ("preprocessing/order.cpp", "order")]:
+        if method == "bruteforce" and dst == "kernel":
+            continue
         flags = ["-DPREFIX_JUMPS", "-DTIGHT_WITNESS"] if dst == "kernel" else []
         cpu = "-mcpu=native" if platform.machine() in ("arm64", "aarch64") else "-march=native"
         subprocess.run(
@@ -70,14 +73,15 @@ def prepare(method):
         rows.check(loc / f, h)
     vk = REG / "art/vk"
     if not vk.exists():
-        exe = compile_rs(LOOKUP, "moment-lookup")
+        enrollment = "bruteforce-whir" if method == "bruteforce" else "moment-lookup"
+        exe = compile_rs(LOOKUP, enrollment)
         subprocess.run([exe, "enroll", loc, REG], check=True)
     public = BASE / "parameters/vk"
     if not public.exists():
         shutil.copyfile(vk, public)
     rows.check(public, pin(vk))
     d, exe = VARIANTS[method]
-    if method != "moment":
+    if d != LOOKUP:
         priv = d / "private"
         priv.mkdir(exist_ok=True)
         if not (priv / "vk").exists():
@@ -94,12 +98,13 @@ def prepare(method):
 def run(method, ids, dest):
     d, name = VARIANTS[method]
     exe = d / "target/release" / name
-    vk = BASE / "parameters/vk" if method == "moment" else d / "private/vk"
-    args = (
-        [REG / "rows", REG, BASE / "bin/kernel"]
-        if method == "moment"
-        else [d / "private", REG / "anchor"]
-    )
+    vk = BASE / "parameters/vk" if d == LOOKUP else d / "private/vk"
+    if d == LOOKUP:
+        args = [REG / "rows", REG]
+        if method == "moment":
+            args.append(BASE / "bin/kernel")
+    else:
+        args = [d / "private", REG / "anchor"]
     with subprocess.Popen(
         [exe, "service", *args], cwd=d, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as proc:
@@ -109,7 +114,7 @@ def run(method, ids, dest):
             print(json.dumps(ready))
             for qid in ids:
                 expected = (ROOT / f"data/top100/q{qid}.pub").read_bytes()
-                if method != "moment":
+                if d != LOOKUP:
                     expected = expected[:32] + bytes.fromhex(pin(vk)) + expected[64:]
                 assert len(expected) == 13396
                 (dest / f"{qid}.pub").write_bytes(expected)
@@ -139,7 +144,7 @@ def run(method, ids, dest):
 
 def test(method, packet):
     d, name = VARIANTS[method]
-    vk = BASE / "parameters/vk" if method == "moment" else d / "private/vk"
+    vk = BASE / "parameters/vk" if d == LOOKUP else d / "private/vk"
     (d / "results").mkdir(exist_ok=True)
     env = dict(
         os.environ,

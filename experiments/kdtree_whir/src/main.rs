@@ -194,6 +194,7 @@ mod layout;
 mod linear;
 mod protocol;
 mod search;
+#[path = "../../whir_common/seed.rs"]
 mod seed;
 fn bind_bytes(ch: &mut Ch, tag: u8, v: &[u8]) {
     for x in hash(tag, &[v]) {

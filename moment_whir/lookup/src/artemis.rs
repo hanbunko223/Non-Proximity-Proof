@@ -14,7 +14,7 @@ pub const LANES: usize = 24;
 const RANDOM_BITS: u32 = 26;
 pub const CELLS: usize = WIDTH * LANES;
 const _: () = assert!(
-    (N as u128) * (moment::GAP as u128) * 255 * (LANES as u128) * (1u128 << (2 * RANDOM_BITS))
+    (N as u128) * (GAP_BOUND as u128) * 255 * (LANES as u128) * (1u128 << (2 * RANDOM_BITS))
         < (1u128 << 107)
 );
 const DEPTH: usize = WIDTH.ilog2() as usize;
@@ -426,7 +426,7 @@ pub fn prove(
             } else {
                 x as i64
             };
-            assert!(y.unsigned_abs() <= ROWS as u64 * 255 * moment::GAP);
+            assert!(y.unsigned_abs() <= ROWS as u64 * 255 * GAP_BOUND);
             y
         })
         .collect();

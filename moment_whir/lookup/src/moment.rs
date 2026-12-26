@@ -35,21 +35,9 @@ pub const SHIFT: u64 = 1 << 23;
 pub const TABLE: usize = 1024;
 const _: () =
     assert!(TAIL + 32 * 256 <= SIZE && C_MASK + 20 * 12 <= Q_PAD && Q_MASK + QLOG * 9 <= SALT);
-pub const GAP: u64 = 2_575_624;
+include!("bounds.rs");
 const _: () =
     assert!(1023u128 * 1022 * (GAP as u128) * (GAP as u128) + (1 << 48) < 0xffff_ffff_0000_0001);
-pub fn check_bounds(ordered: &[u8]) {
-    assert_eq!(ordered.len(), 128 * N);
-    let (l, h) = ordered
-        .par_chunks(128)
-        .map(|v| {
-            let a = v.iter().map(|&x| (x as i64).pow(2)).sum::<i64>();
-            let b = v.iter().map(|&x| x as i64).sum::<i64>();
-            (a - 510 * b, a)
-        })
-        .reduce(|| (0, 0), |(l, h), (a, b)| (l.min(a), h.max(b)));
-    assert!((h - l) as u64 <= GAP);
-}
 pub fn base(j: usize) -> E {
     E::from_basis_coefficients_fn(|k| F::from_bool(j == k))
 }

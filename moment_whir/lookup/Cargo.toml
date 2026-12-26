@@ -2,6 +2,11 @@
 name = "moment-lookup"
 version = "0.1.0"
 edition = "2024"
+default-run = "moment-lookup"
+
+[[bin]]
+name = "bruteforce-whir"
+path = "../../experiments/bruteforce_whir/src/main.rs"
 
 [dependencies]
 curve25519-dalek = { version = "=4.1.3", features = ["alloc","precomputed-tables"] }
