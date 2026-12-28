@@ -1,0 +1,14 @@
+{
+  "dataset": "gist-960-euclidean.hdf5",
+  "source_sha256": "8e95831936bfdbfa0a56086942e2cf98cd703517c67f985914183eb4cdbf026a",
+  "train_sha256": "cae2270a38a9e5b9deb847fb8dd0f83c4add3dd43947a1a9d45164dc91d11afc",
+  "query_sha256": "19b04834dfb85ab24bef1c3ce4529169a8464e83e5aa438168cf97d3d1c41703",
+  "truth_sha256": "42673105014a4d339f3928d0afb164d2389d8a4033d997b6a6be407d13d918bd",
+  "truth_d2_sha256": "23512a077c9c4f0242002dcb1f6f90f132812020d4134285f443de77dc6f069d",
+  "n": 1000000,
+  "d": 960,
+  "k": 100,
+  "quantization": "training global min/max, binary64 scaling, round to nearest even, clip [0,255]",
+  "panel_seed": 20261109,
+  "source_query_ids": [480, 309, 716, 990, 795, 712, 421, 554, 385, 756]
+}

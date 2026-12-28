@@ -1,0 +1,16 @@
+{
+  "seed": 20261228,
+  "selection": "NumPy default_rng, sample ten from ascending 0..999 excluding the original GIST panel, without replacement",
+  "source_query_ids": [
+    508,
+    979,
+    745,
+    996,
+    606,
+    120,
+    113,
+    852,
+    896,
+    389
+  ]
+}

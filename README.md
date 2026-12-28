@@ -4,9 +4,13 @@ Nine CPU benchmarks for proving top-100 retrieval on **SIFT1M**. The four WHIR s
 
 Start with **Moment-WHIR** to check a new machine. The runner downloads the dataset, creates fresh registration material locally, generates a proof and checks it in a separate process. No files from the original laptop are required.
 
+## Moment-WHIR on Windows and GIST1M
+
+Use the separate [Moment-WHIR ordering benchmark](experiments/moment_order_whir/README.md) for native Windows, Linux or macOS. It supports both SIFT1M and 8-bit GIST1M, original and refined two-means orderings, explicit worker counts and independent verification. To run the refined GIST configuration with 16 workers after [setup](experiments/moment_order_whir/README.md#native-windows), use `python experiments/moment_order_whir/run.py gist --order center --workers 16`. The original nine-method CLI below is unchanged.
+
 ## Quick start
 
-On Windows use Ubuntu 24.04 under **WSL2**. Clone inside the Linux home directory so builds, permissions and symbolic links use the Linux filesystem. Run these commands in Bash. On macOS see the [alternative prerequisites](docs/RUN.md).
+For the full nine-method suite on Windows use Ubuntu 24.04 under **WSL2**. Clone inside the Linux home directory so builds, permissions and symbolic links use the Linux filesystem. Run these commands in Bash. On macOS see the [alternative prerequisites](docs/RUN.md).
 
 ```bash
 sudo apt update

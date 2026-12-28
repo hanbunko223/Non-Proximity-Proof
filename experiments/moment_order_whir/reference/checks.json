@@ -1,0 +1,61 @@
+{
+  "verified_packets": 360,
+  "distinct_queries": 30,
+  "rejections": {
+    "sift-base-15": 39,
+    "sift-center-15": 39,
+    "sift-base-16": 39,
+    "sift-center-16": 39,
+    "gist-base-17": 39,
+    "gist-center-17": 39,
+    "gist-center-16": 39
+  },
+  "native": {
+    "gist": {
+      "queries": 1000,
+      "better": 994,
+      "worse": 6,
+      "equal": 0,
+      "target_slots": 65536,
+      "base": {
+        "mean": 56760.078,
+        "min": 11422,
+        "median": 58685.0,
+        "max": 78165,
+        "over_target": 275,
+        "smallest_power_of_two_covering_all": 131072
+      },
+      "center": {
+        "mean": 33901.02,
+        "min": 12034,
+        "median": 33944.5,
+        "max": 45804,
+        "over_target": 0,
+        "smallest_power_of_two_covering_all": 65536
+      }
+    },
+    "sift": {
+      "queries": 10000,
+      "better": 367,
+      "worse": 9633,
+      "equal": 0,
+      "target_slots": 32768,
+      "base": {
+        "mean": 21296.7537,
+        "min": 8452,
+        "median": 21823.5,
+        "max": 35390,
+        "over_target": 2,
+        "smallest_power_of_two_covering_all": 65536
+      },
+      "center": {
+        "mean": 23798.0653,
+        "min": 9421,
+        "median": 24478.0,
+        "max": 35046,
+        "over_target": 13,
+        "smallest_power_of_two_covering_all": 65536
+      }
+    }
+  }
+}
