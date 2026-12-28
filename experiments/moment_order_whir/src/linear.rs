@@ -7,6 +7,8 @@ use seed::Probe;
 type Rel = CommittedRelation<E>;
 
 pub struct Claims<'a> {
+    #[cfg(feature = "compact")]
+    pub product: (&'a packed::Check, &'a Transcript, &'a Trace),
     pub h: usize,
     pub cubic: &'a Cubic,
     pub quad: &'a Quad,
@@ -31,7 +33,7 @@ enum Factor {
     Lo,
     LoT,
     LoJump,
-    LoInv,
+    LookupWeight,
 }
 use Factor::*;
 const TERMS: usize = 10;
@@ -64,7 +66,10 @@ pub struct Linear {
     r: E,
     f: E,
     t: E,
+    #[cfg(not(feature = "compact"))]
     s: E,
+    #[cfg(feature = "compact")]
+    grouped: Vec<E>,
 }
 
 fn geom(v: &[E], u: &[E], mut r: E) -> E {
@@ -125,7 +130,16 @@ impl Linear {
             link,
             stepaddr,
         ] = std::array::from_fn(|_| sample(ch));
+        #[cfg(not(feature = "compact"))]
         let lambdas: [E; 5] = std::array::from_fn(|_| sample(ch));
+        #[cfg(feature = "compact")]
+        let (check, product, trace) = c.product;
+        #[cfg(feature = "compact")]
+        let [bt, bm] = std::array::from_fn(|_| sample(ch));
+        #[cfg(feature = "compact")]
+        let beta: [E; packed::WIRES] = std::array::from_fn(|_| sample(ch));
+        #[cfg(feature = "compact")]
+        let active = E::ONE - trace.path[0];
         let [p, q] = c.gates;
         let [cp, qp] = c.paths;
         let [probe, post] = c.early;
@@ -134,21 +148,46 @@ impl Linear {
         let cr = c.cubic;
         let co = c.quad;
         let lk = c.lookup;
-        let hi = eq(&y[..4]);
-        let lo = &y[4..];
+        let (classes, lo) = y.split_at(QLOG - LGK);
+        let hi = eq(classes);
         let shift = co.t.exp_u64(K as u64);
-        let invsum = (0..LGK)
-            .fold((E::ONE, co.s), |(v, p), _| (v * (E::ONE + p), p.square()))
-            .0;
-        let invdot = geom(lo, &[], co.s);
         let boolbias = hi[0] * geom(lo, &[], co.t);
-        let invbias = (0..SLOTS)
-            .map(|k| hi[5 + k] * co.inv[k] * lk.pole[typ(k)])
-            .sum::<E>()
-            * invdot;
-        let qbias = co.exc * F::new(c.h as u64)
-            + co.dy * p.terminal[0]
-            + co.inv.iter().copied().sum::<E>() * invsum;
+        let qbias = co.exc * F::new(c.h as u64) + co.dy * p.terminal[0];
+        #[cfg(not(feature = "compact"))]
+        let (invbias, qbias, grouped_target) = {
+            let invsum = (0..LGK)
+                .fold((E::ONE, co.s), |(v, p), _| (v * (E::ONE + p), p.square()))
+                .0;
+            let invbias = (0..SLOTS)
+                .map(|k| hi[5 + k] * co.inv[k] * lk.pole[typ(k)])
+                .sum::<E>()
+                * geom(lo, &[], co.s);
+            (
+                invbias,
+                qbias + co.inv.iter().copied().sum::<E>() * invsum,
+                E::ZERO,
+            )
+        };
+        #[cfg(feature = "compact")]
+        let (invbias, grouped_target) = {
+            // Bind the masked sum, its terminal mask and each individual wire.
+            let terminal = beta
+                .iter()
+                .enumerate()
+                .map(|(i, &b)| {
+                    let bias = if i < SLOTS {
+                        lk.pole[typ(i)] * active
+                    } else {
+                        E::ZERO
+                    };
+                    b * (product.terminal[i] - bias)
+                })
+                .sum::<E>();
+            let target = bt * (product.total - check.bias())
+                + bm * (trace.last - check.terminal(&product.terminal, &trace.path))
+                + terminal;
+            (E::ZERO, target)
+        };
         let target = ca * p.terminal[1]
             + ct * p.total
             + cm * (cp.last - final_value(&p.terminal, Some(cr.nu)))
@@ -159,7 +198,8 @@ impl Linear {
             + rs0 * probe.rhs
             + rs1 * post.rhs
             + ipa * auth.1
-            + cover * F::new(N as u64);
+            + cover * F::new(N as u64)
+            + grouped_target;
 
         let mut a = E::zero_vec(1024);
         add_ext(&mut a, AUX, -qt * co.dy * at(x, N));
@@ -186,6 +226,24 @@ impl Linear {
             });
         assert_eq!(Z + artemis::CELLS, SECRET);
         small.push((Z, z));
+        #[cfg(feature = "compact")]
+        let lambdas = {
+            // The mask helpers index their local scratch vector relative to AUX.
+            let mut blind = E::zero_vec(packed::END - packed::PAD);
+            for (i, &b) in beta.iter().enumerate() {
+                add_ext(&mut blind, AUX + 3 * i, b * at(&trace.path, K + i));
+            }
+            mask(
+                &mut blind,
+                &trace.path,
+                AUX + 3 * packed::WIRES,
+                packed::NC,
+                bt,
+                bm,
+            );
+            small.push((packed::PAD, blind));
+            check.lambda.map(|l| -bt * l)
+        };
         for (k, &lambda) in lambdas.iter().enumerate() {
             let start = if k < 2 {
                 HIST + TABLE * k
@@ -221,18 +279,28 @@ impl Linear {
         a.span(LT, Jump, -qt * co.dy);
         // Lookup denominators, reciprocal wires and five typed sums.
         for k in 0..SLOTS {
+            #[cfg(not(feature = "compact"))]
             let z = -qb * hi[5 + k] * co.inv[k];
+            #[cfg(feature = "compact")]
+            let z = -beta[k] * active;
             if k < 2 {
-                a.add(HI + k * K, LoInv, z);
-                a.span(if k == 0 { LT } else { LL }, LoInv, z * lk.alpha);
+                a.add(HI + k * K, LookupWeight, z);
+                a.span(if k == 0 { LT } else { LL }, LookupWeight, z * lk.alpha);
                 if k == 0 {
-                    a.span(EQ, LoInv, z * lk.alpha.square());
+                    a.span(EQ, LookupWeight, z * lk.alpha.square());
                 }
             } else {
-                a.add((k - 2) * K, LoInv, z);
+                a.add((k - 2) * K, LookupWeight, z);
             }
-            a.span(INV + k * 3 * K, Lo, qa * hi[5 + k]);
-            a.span(INV + k * 3 * K, One, lambdas[typ(k)]);
+            #[cfg(not(feature = "compact"))]
+            {
+                a.span(INV + k * 3 * K, Lo, qa * hi[5 + k]);
+                a.span(INV + k * 3 * K, One, lambdas[typ(k)]);
+            }
+        }
+        #[cfg(feature = "compact")]
+        for g in 0..packed::GROUPS {
+            a.span(INV + g * 3 * K, LookupWeight, beta[SLOTS + g] * active);
         }
         Self {
             target,
@@ -244,7 +312,10 @@ impl Linear {
             r: cr.r,
             f: stepaddr,
             t: co.t,
+            #[cfg(not(feature = "compact"))]
             s: co.s,
+            #[cfg(feature = "compact")]
+            grouped: trace.path[1..].to_vec(),
         }
     }
     pub fn dense(&self) -> Vec<E> {
@@ -260,7 +331,10 @@ impl Linear {
             lo.clone(),
             scaled(powers(self.t, K)),
             scaled(jumps(self.r)),
+            #[cfg(not(feature = "compact"))]
             scaled(powers(self.s, K)),
+            #[cfg(feature = "compact")]
+            eq(&self.grouped),
         ];
         let mut a = E::zero_vec(SIZE);
         a.par_chunks_mut(K).enumerate().for_each(|(plane, row)| {
@@ -308,7 +382,10 @@ impl Linear {
             h(E::ONE),
             h(self.t),
             jump(self.r, h(self.r), q),
+            #[cfg(not(feature = "compact"))]
             h(self.s),
+            #[cfg(feature = "compact")]
+            geom(v, &self.grouped, E::ONE),
         ];
         let mut result = self
             .plan

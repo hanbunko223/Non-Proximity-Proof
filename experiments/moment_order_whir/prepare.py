@@ -61,7 +61,12 @@ def compile_cpp(src, d, out):
     subprocess.run(cmd, check=True)
 
 
-def mode(dataset, order, lg):
+def prover(w, lg, compact):
+    suffix = "-compact" if compact else ""
+    return executable(w / f"prove-{lg}{suffix}")
+
+
+def mode(dataset, order, lg, compact=False):
     assert (
         dataset in ("sift", "gist")
         and order in ("base", "center")
@@ -72,9 +77,14 @@ def mode(dataset, order, lg):
         16: ["medium"],
         17: ["large"],
     }[lg]
+    if compact:
+        if lg not in (16, 17):
+            raise ValueError("compact requires 65536 or 131072 slots")
+        features.append("compact")
+    suffix = "-compact" if compact else ""
     return (
         HERE / "work" / dataset / order,
-        HERE / "results" / f"{dataset}-{order}-{lg}",
+        HERE / "results" / f"{dataset}-{order}-{lg}{suffix}",
         ",".join(features),
     )
 
@@ -97,8 +107,8 @@ def cargo(w, features, action="build", **vars):
     return executable(HERE / "target/release/moment-lookup")
 
 
-def prepare(dataset, order, lg):
-    w, r, features = mode(dataset, order, lg)
+def prepare(dataset, order, lg, compact=False):
+    w, r, features = mode(dataset, order, lg, compact)
     w.mkdir(mode=0o700, parents=True, exist_ok=True)
     r.mkdir(parents=True, exist_ok=True)
     db = w.parent
@@ -111,6 +121,7 @@ def prepare(dataset, order, lg):
         slot_log=lg,
         workers=WORKERS,
         profile=features,
+        variant="compact" if compact else "original",
         platform=platform.platform(),
         machine=platform.machine(),
     )
@@ -205,7 +216,7 @@ def prepare(dataset, order, lg):
                 out[k] = old[k]
     save(r / "prepare.json", out)
     exe = cargo(w, features)
-    name = executable(w / f"prove-{lg}")
+    name = prover(w, lg, compact)
     shutil.copy2(exe, name)
     out["binary_sha256"] = sha(name)
     out["kernel_sha256"] = sha(kernel)

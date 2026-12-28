@@ -1,9 +1,9 @@
 // A local private witness helper. All integer sums stay exact.
 // It is entirely outside the verifier's trusted computing base.
-#include "common.hpp"
-#include "jump.hpp"
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <psapi.h>
 #include <fcntl.h>
@@ -11,6 +11,8 @@
 #else
 #include <sys/resource.h>
 #endif
+#include "common.hpp"
+#include "jump.hpp"
 using U=uint64_t;
 using F=uint32_t;
 struct Row{F end,exception;int64_t s;U z;};
@@ -27,7 +29,7 @@ struct Kernel{
         assert(a&&b);
         vector<bool> seen(N);for(auto j:order){assert(j<N&&!seen[j]);seen[j]=true;}
     }
-    void query(P q){
+    void query(P q, uint32_t gap_capacity){
         auto t=Cl::now();
         par(N,[&](int i){dist[i]=distance2(xs[i],q);ranking[i]={dist[i],order[i]};});
         nth_element(ranking.begin(),ranking.begin()+99,ranking.end());
@@ -44,7 +46,15 @@ struct Kernel{
         },true);
         double segmentation=sec(t);
         put(cout,cut);put(cout,answers);put(cout,scan);put(cout,segmentation);put(cout,F(rows.size()));
-        cout.write((char*)rows.data(),sizeof(Row)*rows.size());cout.flush();
+        cout.write((char*)rows.data(),sizeof(Row)*rows.size());
+        // Only the local prover receives signed gaps. On overflow the parent
+        // consumes the certificate rows and expects no further bytes.
+        if (gap_capacity && rows.size() <= gap_capacity) {
+            static_assert(sizeof(F) == 4 && D * 65025 < INT32_MAX);
+            for (auto &v : dist) v -= cut; // modulo 2^32 encodes signed i32
+            cout.write(reinterpret_cast<const char*>(dist.data()), sizeof(F) * N);
+        }
+        cout.flush();
     }
 };
 int main(int argc,char** argv){
@@ -57,9 +67,13 @@ int main(int argc,char** argv){
     Kernel k(argv[1]);cout.put('R');cout.flush();
     char code;
     while(cin.get(code)){
-        if(code=='q'){auto q=get<P>(cin);k.query(q);}
-
-        else return 1;
+        if (code == 'q') {
+            k.query(get<P>(cin), 0); // original runner and native diagnostics
+        } else if (code == 'g') {
+            const F cap = get<F>(cin);
+            if (cap == 0 || cap > N) return 2;
+            k.query(get<P>(cin), cap);
+        } else return 1;
     }
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS usage{};

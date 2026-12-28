@@ -12,6 +12,19 @@ fn capacity_refusal_keeps_next_reply_intact() {
     assert!(exact.is_empty());
 }
 
+#[cfg(feature = "compact")]
+#[test]
+fn signed_gap_pipe_checks_range_and_truncation() {
+    let bound = GAP as i32;
+    let a = [-bound, -1, 0, 1, bound];
+    let b = a.map(i32::to_le_bytes).concat();
+    assert_eq!(read_gaps(&mut b.as_slice(), a.len()), a.map(i64::from));
+    for bad in [bound + 1, -bound - 1, i32::MIN] {
+        assert!(std::panic::catch_unwind(|| read_gaps(&mut &bad.to_le_bytes()[..], 1)).is_err());
+    }
+    assert!(std::panic::catch_unwind(|| read_gaps(&mut &b[..3], 1)).is_err());
+}
+
 fn fixture() -> Vec<u8> {
     fs::read(std::env::var("PANEL_FIXTURE").expect("Use bench.py test with a fresh packet"))
         .unwrap()
@@ -58,6 +71,28 @@ fn reject_altered_transcripts() {
     change("opening knowledge", |p| p.auth.responses[0][0][0] ^= 1);
     change("IPA cross term", |p| p.auth.rounds[4][2][0][2] ^= 1);
     change("IPA finish", |p| p.auth.z[3][1][2] ^= 1);
+    #[cfg(feature = "compact")]
+    {
+        change("product initial", |p| p.product.total += E::ONE);
+        change("product terminal denominator", |p| {
+            p.product.terminal[0] += E::ONE
+        });
+        change("product terminal inverse", |p| {
+            p.product.terminal[11] += E::ONE
+        });
+        change("product terminal length", |p| {
+            p.product.terminal.pop();
+        });
+        change("product seventh coefficient", |p| {
+            p.product.rounds[3][6] += E::ONE
+        });
+        change("product omitted round", |p| {
+            p.product.rounds.pop();
+        });
+        change("product extra coefficient", |p| {
+            p.product.rounds[8].push(E::ZERO)
+        });
+    }
     change("quadratic sum", |p| p.gates[1].total += E::ONE);
     change("cubic coefficient", |p| p.gates[0].rounds[2][2] += E::ONE);
     change("cubic terminal", |p| p.gates[0].terminal[1] += E::ONE);

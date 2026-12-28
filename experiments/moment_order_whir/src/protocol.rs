@@ -24,6 +24,8 @@ struct Proof {
     post: seed::Sample,
     auth: artemis::Proof,
     gates: [gates::Transcript; 2],
+    #[cfg(feature = "compact")]
+    product: gates::Transcript,
     opening: Opening,
 }
 fn transcript(raw: &[u8], vk: [D; 2], params: &Cfg, root: D) -> Ch {
@@ -95,7 +97,13 @@ fn verify(key: &artemis::Key, packet: &[u8], dense: bool) {
     let auth = artemis::verify(&mut ch, key, &s, &p.auth, &projection);
     let quad = Quad::draw(&mut ch);
     let qp = gates::replay(&mut ch, &p.gates[1], false);
+    #[cfg(feature = "compact")]
+    let check = packed::Check::draw(&mut ch);
+    #[cfg(feature = "compact")]
+    let trace = packed::replay(&mut ch, &p.product);
     let c = Claims {
+        #[cfg(feature = "compact")]
+        product: (&check, &p.product, &trace),
         h: s.h,
         cubic: &cubic,
         quad: &quad,
@@ -176,11 +184,44 @@ fn certificate_rows(input: &mut impl Read, k: usize) -> Option<Vec<u8>> {
     input.read_exact(&mut rows).unwrap();
     Some(rows)
 }
-fn query(p: &mut Child, orig: &[u8], q: &[i8], roots: [D; 2]) -> Option<(Vec<u8>, Vec<u8>)> {
+struct Certificate {
+    raw: Vec<u8>,
+    rows: Vec<u8>,
+    #[cfg(feature = "compact")]
+    gaps: Vec<i64>,
+    #[cfg(feature = "compact")]
+    cut: u64,
+}
+
+#[cfg(feature = "compact")]
+fn read_gaps(pipe: &mut impl Read, count: usize) -> Vec<i64> {
+    let mut bytes = vec![0; 4 * count];
+    pipe.read_exact(&mut bytes).unwrap();
+    let mut gaps = vec![0; count];
+    gaps.par_chunks_mut(8192)
+        .zip(bytes.par_chunks(4 * 8192))
+        .for_each(|(out, data)| {
+            for (v, a) in out.iter_mut().zip(data.chunks_exact(4)) {
+                *v = i64::from(i32::from_le_bytes(a.try_into().unwrap()));
+                assert!(v.unsigned_abs() <= GAP);
+            }
+        });
+    gaps
+}
+
+fn query(p: &mut Child, orig: &[u8], q: &[i8], roots: [D; 2]) -> Option<Certificate> {
     if q.len() != DIM || !moment::admitted(&q.iter().map(|v| *v as u8 ^ 128).collect::<Vec<_>>()) {
         return None;
     }
+    #[cfg(not(feature = "compact"))]
     let mut msg = vec![b'q'];
+    #[cfg(feature = "compact")]
+    let mut msg = {
+        // Specify the budget so that no gap bytes follow an over-capacity reply.
+        let mut request = vec![b'g'];
+        request.extend((K as u32).to_le_bytes());
+        request
+    };
     msg.extend(q.iter().map(|v| (*v as u8) ^ 128));
     let pipe = p.stdin.as_mut().unwrap();
     pipe.write_all(&msg).unwrap();
@@ -200,10 +241,19 @@ fn query(p: &mut Child, orig: &[u8], q: &[i8], roots: [D; 2]) -> Option<(Vec<u8>
         raw.extend(id);
         raw.extend(orig[i * DIM..(i + 1) * DIM].iter().map(|x| x ^ 128));
     }
-    Some((raw, rows))
+    Some(Certificate {
+        raw,
+        rows,
+        #[cfg(feature = "compact")]
+        cut: take32(&header) as u64,
+        #[cfg(feature = "compact")]
+        gaps: read_gaps(pipe, N),
+    })
 }
 struct Server {
     worker: Child,
+    #[cfg(feature = "compact")]
+    audit_gaps: bool,
     original: Vec<u8>,
     ordered: Vec<u8>,
     reg: Reg,
@@ -215,7 +265,7 @@ struct Server {
 impl Server {
     fn request(&mut self, req: Request) {
         let start = Instant::now();
-        let Some((raw, rows)) = query(&mut self.worker, &self.original, &req.q, self.key.roots)
+        let Some(certificate) = query(&mut self.worker, &self.original, &req.q, self.key.roots)
         else {
             println!("{}", json!({"accepted":false}));
             return;
@@ -225,7 +275,7 @@ impl Server {
         // No partial proof or retry metadata is sent. Two failed attempts
         // have ideal probability below 2^-275.
         for _ in 0..2 {
-            if self.attempt(&req, &raw, &rows, start, route) {
+            if self.attempt(&req, &certificate, start, route) {
                 return;
             }
         }
@@ -234,8 +284,7 @@ impl Server {
     fn attempt(
         &mut self,
         req: &Request,
-        raw: &[u8],
-        rows: &[u8],
+        certificate: &Certificate,
         start: Instant,
         route: f64,
     ) -> bool {
@@ -246,18 +295,30 @@ impl Server {
             e
         };
         let mut rng = fresh();
+        let raw = &certificate.raw;
+        let rows = &certificate.rows;
         let answers = self.reg.answer(raw);
         let s = validate(raw, self.key.roots[0], &answers);
         let secret = artemis::Secret::draw(&mut rng);
         let mut w = moment::witness(rows, secret.tail(), &mut rng);
+        #[cfg(not(feature = "compact"))]
         let gaps = moment::gaps(&self.ordered, &s);
+        #[cfg(feature = "compact")]
+        let gaps = {
+            assert_eq!(certificate.cut, s.t);
+            // Optional out-of-band check of every signed gap for diagnostics.
+            if self.audit_gaps {
+                assert_eq!(certificate.gaps, moment::gaps(&self.ordered, &s));
+            }
+            &certificate.gaps
+        };
         let witness = step();
         let first = seed::commit(&w, Kind::Interval, &mut rng);
         let root = first.root;
         let mut ch = transcript(raw, self.key.roots, &self.params, root);
         let cubic = Cubic::draw(&mut ch);
         let precommit = step();
-        let (p, cp) = cubic.prove(&mut ch, &w, &gaps);
+        let (p, cp) = cubic.prove(&mut ch, &w, gaps.as_slice());
         let cubic_s = step();
         let table = Table::new(&cp.path);
         table.fill(&mut w);
@@ -268,7 +329,8 @@ impl Server {
         lookup.fill(&mut w);
         let lookup_s = step();
         let projection = artemis::Projection::new(&cp.path);
-        projection.write(&gaps, &mut w[Z..Z + artemis::CELLS]);
+        projection.write(gaps.as_slice(), &mut w[Z..Z + artemis::CELLS]);
+        #[cfg(not(feature = "compact"))]
         drop(gaps);
         let projection_s = step();
         let prover = HidingWhirProver::new(&self.params, &self.fft, &self.mt);
@@ -292,10 +354,30 @@ impl Server {
         }
         let authentication = step();
         let quad = Quad::draw(&mut ch);
-        let (q, qp) = quad.prove(&mut ch, w, s.h, &lookup, cubic.r, p.terminal[0], &cp.path);
+        let (q, qp) = quad.prove(
+            &mut ch,
+            w,
+            s.h,
+            #[cfg(not(feature = "compact"))]
+            &lookup,
+            cubic.r,
+            p.terminal[0],
+            &cp.path,
+        );
         let gates = [p, q];
         let sumcheck = step();
+        #[cfg(feature = "compact")]
+        let check = packed::Check::draw(&mut ch);
+        #[cfg(feature = "compact")]
+        let (product, trace) = check.prove(&mut ch, w, &lookup, &table);
+        let grouped_lookup = if cfg!(feature = "compact") {
+            step()
+        } else {
+            0.0
+        };
         let c = Claims {
+            #[cfg(feature = "compact")]
+            product: (&check, &product, &trace),
             h: s.h,
             cubic: &cubic,
             quad: &quad,
@@ -321,14 +403,19 @@ impl Server {
             seed,
             auth,
             gates,
+            #[cfg(feature = "compact")]
+            product,
             opening,
         };
         let size = bincode::serialized_size;
         let payload = size(&proof).unwrap();
+        let gate_bytes = bincode::serialized_size(&proof.gates).unwrap();
+        #[cfg(feature = "compact")]
+        let gate_bytes = gate_bytes + bincode::serialized_size(&proof.product).unwrap();
         let sections = [
             bincode::serialized_size(&proof.answers).unwrap(),
             bincode::serialized_size(&proof.auth).unwrap(),
-            bincode::serialized_size(&proof.gates).unwrap(),
+            gate_bytes,
             bincode::serialized_size(&proof.opening).unwrap(),
             bincode::serialized_size(&proof.seed).unwrap(),
             bincode::serialized_size(&proof.post).unwrap(),
@@ -342,7 +429,7 @@ impl Server {
         let serialize = step();
         println!(
             "{}",
-            json!({"accepted":true,"bytes":packet.len(),"proof_bytes":FRAME,"payload":payload,"section_bytes":sections,"intervals":rows.len()/24,"strict":s.h,"threshold":s.t,"seconds":start.elapsed().as_secs_f64(),"times":{"route":route,"witness":witness,"precommit":precommit,"cubic":cubic_s,"lookup":lookup_s,"projection":projection_s,"linear":linear,"commit":commit,"auth":authentication,"sumcheck":sumcheck,"whir_main":whir,"serialize":serialize}})
+            json!({"accepted":true,"bytes":packet.len(),"proof_bytes":FRAME,"payload":payload,"section_bytes":sections,"intervals":rows.len()/24,"strict":s.h,"threshold":s.t,"seconds":start.elapsed().as_secs_f64(),"times":{"route":route,"witness":witness,"precommit":precommit,"cubic":cubic_s,"lookup":lookup_s,"projection":projection_s,"linear":linear,"commit":commit,"auth":authentication,"sumcheck":sumcheck,"grouped_lookup":grouped_lookup,"whir_main":whir,"serialize":serialize}})
         );
         true
     }
@@ -377,13 +464,15 @@ pub fn service(a: &[String]) {
         key,
         reg,
         worker,
+        #[cfg(feature = "compact")]
+        audit_gaps: std::env::var_os("NAP_AUDIT_GAPS").is_some(),
         params,
         mt: M::new(Sha, Sha, 0),
         fft: Dft::default(),
     };
     println!(
         "{}",
-        json!({"ready":true,"kernel_pid":server.worker.id(),"workers":rayon::current_num_threads(),"whir_elements":SIZE,"interval_slots":K,"prepared_seconds":start.elapsed().as_secs_f64()})
+        json!({"ready":true,"kernel_pid":server.worker.id(),"compact":cfg!(feature = "compact"),"audit_gaps":cfg!(feature = "compact") && std::env::var_os("NAP_AUDIT_GAPS").is_some(),"workers":rayon::current_num_threads(),"whir_elements":SIZE,"interval_slots":K,"prepared_seconds":start.elapsed().as_secs_f64()})
     );
     for line in std::io::stdin().lock().lines() {
         server.request(serde_json::from_str(&line.unwrap()).unwrap());

@@ -10,7 +10,11 @@ import sys
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("dataset", choices=("sift", "gist"))
-    cli.add_argument("--order", choices=("both", "base", "center"), default="both")
+    cli.add_argument("--order", choices=("both", "base", "center"), default="center")
+    cli.add_argument(
+        "--variant", choices=("compact", "original"), default="compact",
+        help="compact reuses signed gaps and groups lookup inverses",
+    )
     cli.add_argument("--workers", type=int, default=8)
     cli.add_argument(
         "--smoke", action="store_true", help="one verified query per order"
@@ -46,6 +50,9 @@ def main():
         cli.error("Run Python without -O")
     if not 1 <= a.workers <= 256 or a.reps < 1:
         cli.error("Specify 1–256 workers and a positive repetition count")
+    compact = a.variant == "compact"
+    if compact and a.slots == 32768:
+        cli.error("Use 65536 or 131072 slots for compact, or --variant original")
     if a.dataset == "sift" and a.panel != "primary":
         cli.error("SIFT has one panel")
     if a.dataset == "gist" and (
@@ -76,21 +83,23 @@ def main():
     summaries = []
     for order in orders:
         slots = a.slots or (
-            32768 if a.dataset == "sift" else (131072 if order == "base" else 65536)
+            (65536 if compact else 32768)
+            if a.dataset == "sift"
+            else (131072 if order == "base" else 65536)
         )
         lg = slots.bit_length() - 1
         print(
-            f"Preparing {a.dataset} / {order} / {slots} slots / {a.workers} workers",
+            f"Preparing {a.dataset} / {a.variant} / {order} / {slots} slots / {a.workers} workers",
             flush=True,
         )
-        prepare.prepare(a.dataset, order, lg)
-        _, root, _ = prepare.mode(a.dataset, order, lg)
+        prepare.prepare(a.dataset, order, lg, compact)
+        _, root, _ = prepare.mode(a.dataset, order, lg, compact)
         for panel in panels:
             tag = f"{stamp}-{panel}"
             output = root / tag
             print("Run directory", output, flush=True)
             result = bench.run(
-                a.dataset, order, lg, tag, 1 if a.smoke else a.reps, panel, a.smoke
+                a.dataset, order, lg, tag, 1 if a.smoke else a.reps, panel, a.smoke, compact
             )
             for idx in result["ids"]:
                 packet = (output / f"q{idx}.pub").read_bytes()
@@ -98,12 +107,15 @@ def main():
                 statement = packet[:32] + packet[64:]
                 assert labels.setdefault(idx, statement) == statement
             if a.tests and panel == panels[0]:
-                bench.tests(a.dataset, order, lg, tag)
+                bench.tests(a.dataset, order, lg, tag, compact)
             if a.counts and panel == panels[0]:
                 check_cover.check(a.dataset, order, data_dir, output)
             stats = result["all"]
             summary = dict(
                 order=order,
+                variant=a.variant,
+                whir_elements=result["service"]["whir_elements"],
+                audit_gaps=result["service"]["audit_gaps"],
                 workers=a.workers,
                 panel=panel,
                 slots=slots,

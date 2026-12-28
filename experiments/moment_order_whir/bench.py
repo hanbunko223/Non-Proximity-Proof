@@ -2,6 +2,7 @@
 
 from prepare import (
     mode,
+    prover,
     sha,
     save,
     read,
@@ -113,10 +114,10 @@ def request(proc, req):
     return result, wall
 
 
-def run(dataset, order, lg, tag, reps, panel, smoke):
-    w, r, features = mode(dataset, order, lg)
+def run(dataset, order, lg, tag, reps, panel, smoke, compact=False):
+    w, r, features = mode(dataset, order, lg, compact)
     meta = read(r / "prepare.json")
-    exe = executable(w / f"prove-{lg}")
+    exe = prover(w, lg, compact)
     kernel = executable(w.parent / "kernel")
     vk = w / "art/vk"
     assert (
@@ -133,6 +134,8 @@ def run(dataset, order, lg, tag, reps, panel, smoke):
         (out / f"q{i}.pub").write_bytes(packet)
     p, ready = start([exe, "service", w.relative_to(HERE), w.relative_to(HERE), kernel])
     assert ready["workers"] == WORKERS and ready["interval_slots"] == 1 << lg
+    assert ready["compact"] == compact
+    assert ready["whir_elements"] == 1 << (lg + (5 if compact else 6))
     print("ready", ready, flush=True)
     records = []
     with (out / "prover.jsonl").open("x") as f:
@@ -232,8 +235,8 @@ def run(dataset, order, lg, tag, reps, panel, smoke):
     return summ
 
 
-def tests(dataset, order, lg, tag):
-    w, r, features = mode(dataset, order, lg)
+def tests(dataset, order, lg, tag, compact=False):
+    w, r, features = mode(dataset, order, lg, compact)
     p = r / tag
     rec = json.loads((p / "prover.jsonl").read_text().splitlines()[0])
     cargo(

@@ -1,9 +1,9 @@
 //! A virtual gap vector and interval weight vector are used only to run
 //! the first sumcheck. The hiding PCS commits none of their individual rows.
 use super::*;
-pub const LOG: usize = LGK + 6;
+pub const LOG: usize = LGK + if cfg!(feature = "compact") { 5 } else { 6 };
 pub const SIZE: usize = 1 << LOG;
-pub const QLOG: usize = LGK + 4;
+pub const QLOG: usize = LGK + if cfg!(feature = "compact") { 3 } else { 4 };
 pub const QSIZE: usize = 1 << QLOG;
 pub const EX: usize = 8 * K;
 pub const V: usize = 9 * K;
@@ -23,7 +23,11 @@ pub const EQ: usize = LT + 3 * K;
 pub const LL: usize = EQ + 3 * K;
 pub const HIST: usize = LL + 3 * K;
 pub const INV: usize = HIST + K;
-pub const Z: usize = INV + SLOTS * 3 * K;
+#[cfg(feature = "compact")]
+const INVERSES: usize = packed::GROUPS;
+#[cfg(not(feature = "compact"))]
+const INVERSES: usize = SLOTS;
+pub const Z: usize = INV + INVERSES * 3 * K;
 pub const SECRET: usize = Z + artemis::CELLS;
 pub const AUX: usize = SECRET + K;
 pub const C_MASK: usize = AUX + 6;
@@ -86,7 +90,11 @@ pub fn witness(rows: &[u8], secret: [F; artemis::T], rng: &mut StdRng) -> Vec<F>
             w[start + k] += F::ONE;
         }
     }
-    for x in &mut w[AUX..TAIL + 32 * 256] {
+    #[cfg(feature = "compact")]
+    let mask_end = packed::END;
+    #[cfg(not(feature = "compact"))]
+    let mask_end = TAIL + 32 * 256;
+    for x in &mut w[AUX..mask_end] {
         *x = rng.random()
     }
     w
@@ -216,7 +224,7 @@ impl Lookup {
     }
     pub fn fill(&self, w: &mut [F]) {
         let inputs = &w[..INV];
-        let mut cells = E::zero_vec(SLOTS * K);
+        let mut cells = E::zero_vec(INVERSES * K);
         cells
             .par_chunks_mut(4096)
             .enumerate()
@@ -224,7 +232,16 @@ impl Lookup {
                 let i = chunk * 4096 / K;
                 let start = chunk * 4096 % K;
                 let d: Vec<_> = (start..start + a.len())
-                    .map(|j| self.denominator(inputs, i, j))
+                    .map(|j| {
+                        #[cfg(feature = "compact")]
+                        {
+                            (0..packed::WIDTH).fold(E::ONE, |v, c| {
+                                v * self.denominator(inputs, i * packed::WIDTH + c, j)
+                            })
+                        }
+                        #[cfg(not(feature = "compact"))]
+                        self.denominator(inputs, i, j)
+                    })
                     .collect();
                 assert!(d.iter().all(|&v| v != E::ZERO));
                 a.copy_from_slice(&p3_field::batch_multiplicative_inverse(&d));

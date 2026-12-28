@@ -45,17 +45,24 @@ pub struct Quad {
     pub t: E,
     pub exc: E,
     pub dy: E,
+    #[cfg(not(feature = "compact"))]
     pub inv: [E; SLOTS],
+    #[cfg(not(feature = "compact"))]
     pub s: E,
 }
 impl Quad {
     pub fn draw(ch: &mut Ch) -> Self {
+        #[cfg(not(feature = "compact"))]
         let [t, exc, dy, s] = std::array::from_fn(|_| sample(ch));
+        #[cfg(feature = "compact")]
+        let [t, exc, dy] = std::array::from_fn(|_| sample(ch));
         Self {
             t,
             exc,
             dy,
+            #[cfg(not(feature = "compact"))]
             inv: std::array::from_fn(|_| sample(ch)),
+            #[cfg(not(feature = "compact"))]
             s,
         }
     }
@@ -64,7 +71,7 @@ impl Quad {
         ch: &mut Ch,
         w: &[F],
         h: usize,
-        lookup: &Lookup,
+        #[cfg(not(feature = "compact"))] lookup: &Lookup,
         r: E,
         y: E,
         x: &[E],
@@ -74,6 +81,7 @@ impl Quad {
         let scale = powers(self.t, K);
         let shift = self.t.exp_u64(K as u64);
         let d = jumps(r);
+        #[cfg(not(feature = "compact"))]
         let inv_weights = powers(self.s, K);
         let mut l = self.exc * F::new(h as u64) + self.dy * (y - at(x, N) * read_e(&w[AUX..]));
         for j in 0..K {
@@ -91,6 +99,7 @@ impl Quad {
             a[i + 3 * K] = ext(w, EQ, j);
             b[i + 3 * K] = self.dy * d[j] * ext(w, LL, j);
             l += t * slack - self.dy * d[j] * ext(w, LT, j);
+            #[cfg(not(feature = "compact"))]
             for c in 0..SLOTS {
                 let weight = self.inv[c] * inv_weights[j];
                 let k = i + (4 + c) * K;
@@ -104,23 +113,26 @@ impl Quad {
         run(ch, w, a, b, l, None)
     }
 }
+#[cfg(not(feature = "compact"))]
 const _: () = assert!((5 + SLOTS) * K < QSIZE - 2);
+#[cfg(feature = "compact")]
+const _: () = assert!(5 * K < QSIZE - 2);
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Transcript {
     pub total: E,
     pub rounds: Vec<Vec<E>>,
     pub terminal: Vec<E>,
 }
-fn poly(g: &[E], x: E) -> E {
+pub(super) fn poly(g: &[E], x: E) -> E {
     g.iter().rev().fold(E::ZERO, |a, &b| a * x + b)
 }
-fn sum(g: &[E]) -> E {
+pub(super) fn sum(g: &[E]) -> E {
     g[0] + g.iter().copied().sum::<E>()
 }
-fn mask(w: &[F], start: usize, n: usize) -> Vec<E> {
+pub(super) fn mask(w: &[F], start: usize, n: usize) -> Vec<E> {
     (0..n).map(|i| read_e(&w[start + 3 * i..])).collect()
 }
-fn next(ch: &mut Ch, m: &[E], s: E) -> (E, E) {
+pub(super) fn next(ch: &mut Ch, m: &[E], s: E) -> (E, E) {
     for &x in m {
         send(ch, x)
     }
